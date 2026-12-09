@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readEntries, resolveEntryStep, writeEntries } from "@/lib/entries";
+import { findEntryByToken, resolveEntryStep, saveEntry } from "@/lib/entries";
 
 export const runtime = "nodejs";
 
@@ -27,8 +27,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Wpisz poprawny kod (1–32 znaki)." }, { status: 400 });
   }
 
-  const entries = await readEntries();
-  const entry = entries.find((e) => e.token === token);
+  let entry;
+  try {
+    entry = await findEntryByToken(token);
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd połączenia z bazą danych." },
+      { status: 502 },
+    );
+  }
   if (!entry) {
     return NextResponse.json({ error: "Nie znaleziono zgłoszenia." }, { status: 404 });
   }
@@ -57,7 +64,14 @@ export async function POST(req: Request) {
     entry.step = "code_2_submitted";
   }
 
-  await writeEntries(entries);
+  try {
+    await saveEntry(entry);
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd zapisu do bazy danych." },
+      { status: 502 },
+    );
+  }
 
   return NextResponse.json({
     ok: true,

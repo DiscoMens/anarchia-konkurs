@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { isAdmin } from "@/lib/auth";
-import { readEntries, resolveEntryStep, writeEntries } from "@/lib/entries";
+import {
+  deleteEntry,
+  findEntryByNick,
+  readEntries,
+  resolveEntryStep,
+  saveEntry,
+} from "@/lib/entries";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,7 +15,14 @@ const unauthorized = () => NextResponse.json({ error: "Brak dostępu." }, { stat
 
 export async function GET() {
   if (!(await isAdmin())) return unauthorized();
-  return NextResponse.json({ entries: await readEntries() });
+  try {
+    return NextResponse.json({ entries: await readEntries() });
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd połączenia z bazą danych." },
+      { status: 502 },
+    );
+  }
 }
 
 type AdminAction =
@@ -37,8 +50,15 @@ export async function PATCH(req: Request) {
   const hint = String(body.hint ?? "").trim().slice(0, 200);
   const reason = String(body.reason ?? "").trim().slice(0, 200);
 
-  const entries = await readEntries();
-  const entry = entries.find((e) => e.nick.toLowerCase() === nick);
+  let entry;
+  try {
+    entry = await findEntryByNick(nick);
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd połączenia z bazą danych." },
+      { status: 502 },
+    );
+  }
   if (!entry) {
     return NextResponse.json({ error: "Nie ma takiego zgłoszenia." }, { status: 404 });
   }
@@ -53,8 +73,16 @@ export async function PATCH(req: Request) {
     entry.status = "accepted";
     entry.step = "accepted";
     entry.kod = kod;
-    await writeEntries(entries);
-    return NextResponse.json({ ok: true, entries });
+    try {
+      await saveEntry(entry);
+      const entries = await readEntries();
+      return NextResponse.json({ ok: true, entries });
+    } catch (err) {
+      return NextResponse.json(
+        { error: (err as Error).message || "Błąd zapisu do bazy danych." },
+        { status: 502 },
+      );
+    }
   }
 
   switch (action) {
@@ -125,19 +153,33 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ error: "Nieznana akcja." }, { status: 400 });
   }
 
-  await writeEntries(entries);
-  return NextResponse.json({ ok: true, entries });
+  try {
+    await saveEntry(entry);
+    const entries = await readEntries();
+    return NextResponse.json({ ok: true, entries });
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd zapisu do bazy danych." },
+      { status: 502 },
+    );
+  }
 }
 
 // Usuwa zgłoszenie po nicku: DELETE /api/admin/zgloszenia?nick=Steve
 export async function DELETE(req: Request) {
   if (!(await isAdmin())) return unauthorized();
   const nick = new URL(req.url).searchParams.get("nick")?.toLowerCase() ?? "";
-  const entries = await readEntries();
-  const left = entries.filter((e) => e.nick.toLowerCase() !== nick);
-  if (left.length === entries.length) {
-    return NextResponse.json({ error: "Nie ma takiego zgłoszenia." }, { status: 404 });
+  try {
+    const deleted = await deleteEntry(nick);
+    if (!deleted) {
+      return NextResponse.json({ error: "Nie ma takiego zgłoszenia." }, { status: 404 });
+    }
+    const entries = await readEntries();
+    return NextResponse.json({ ok: true, entries });
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd usuwania z bazy danych." },
+      { status: 502 },
+    );
   }
-  await writeEntries(left);
-  return NextResponse.json({ ok: true, entries: left });
 }

@@ -22,7 +22,12 @@ export default async function AdminPage() {
     );
   }
 
-  const entries = await readEntries();
+  let entries: Awaited<ReturnType<typeof readEntries>> = [];
+  try {
+    entries = await readEntries();
+  } catch {
+    // Panel automatycznie ponowi pobranie po załadowaniu i wyświetli ewentualny błąd.
+  }
   return (
     <section className="section">
       <div className="container">

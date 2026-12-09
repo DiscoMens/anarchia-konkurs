@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import { NextResponse } from "next/server";
 import { CONTEST_END, OPERATORS } from "@/lib/config";
-import { readEntries, writeEntries } from "@/lib/entries";
+import { readEntries, saveEntry } from "@/lib/entries";
 
 export const runtime = "nodejs";
 
@@ -40,7 +40,16 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Musisz zaakceptować regulamin." }, { status: 400 });
   }
 
-  const entries = await readEntries();
+  let entries;
+  try {
+    entries = await readEntries();
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd połączenia z bazą danych." },
+      { status: 502 },
+    );
+  }
+
   if (entries.some((e) => e.nick.toLowerCase() === nick.toLowerCase())) {
     return NextResponse.json({ error: "Ten nick jest już zapisany do konkursu." }, { status: 409 });
   }
@@ -49,7 +58,7 @@ export async function POST(req: Request) {
   }
 
   const token = randomUUID();
-  entries.push({
+  const newEntry = {
     nick,
     discord,
     operator,
@@ -57,11 +66,19 @@ export async function POST(req: Request) {
     odpowiedz,
     data: new Date().toISOString(),
     token,
-    status: "pending",
-    step: "pending",
-  });
-  await writeEntries(entries);
+    status: "pending" as const,
+    step: "pending" as const,
+  };
+
+  try {
+    await saveEntry(newEntry);
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd zapisu do bazy danych." },
+      { status: 502 },
+    );
+  }
 
   // token wraca tylko do tego gracza – jego ekran oczekiwania odpytuje nim /api/zgloszenia/status
-  return NextResponse.json({ ok: true, nick, token, liczba: entries.length });
+  return NextResponse.json({ ok: true, nick, token, liczba: entries.length + 1 });
 }

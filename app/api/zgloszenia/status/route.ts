@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { readEntries, resolveEntryStep } from "@/lib/entries";
+import { findEntryByToken, resolveEntryStep } from "@/lib/entries";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -11,7 +11,16 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Brak tokenu." }, { status: 400 });
   }
 
-  const entry = (await readEntries()).find((e) => e.token === token);
+  let entry;
+  try {
+    entry = await findEntryByToken(token);
+  } catch (err) {
+    return NextResponse.json(
+      { error: (err as Error).message || "Błąd połączenia z bazą danych." },
+      { status: 502 },
+    );
+  }
+
   if (!entry) {
     return NextResponse.json({ error: "Nie znaleziono zgłoszenia." }, { status: 404 });
   }
